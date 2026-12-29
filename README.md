@@ -10,30 +10,20 @@ Google Apps Script (GAS) と Google スプレッドシートを組み合わせ�
 
 LINEの仕様上、複数メッセージを「一括転送」すると、システムには1通ずつバラバラに、ほぼ同時に届きます。これを正しく1つのカレンダーに統合するため、以下のバッファ（一時保存）機構を採用しています。
 
-[LINE (複数メッセージを転送)] 
-       │
-       ▼ (ほぼ同時に連続リクエスト)
-[GAS (Webhook受信)] 
-       │
-       ▼ (スプレッドシートの末尾にテキストを即時追記)
-[Google スプレッドシート (一時保存)]
-       │
-       ▼ (最後の受信から約30秒〜1分間、追加がなければ発火)
-[GAS (時限トリガー実行)]
-       │
-       ├─① スプレッドシートから全テキストを抽出・結合
-       ├─② プロンプトを付与して Gemini API へ送信 (動的モデル解決・自動フォールバック)
-       │    ※ models.list APIから利用可能な最新Flashモデルを動的に取得・ソート
-       │    ※ 503エラー時は指数バックオフでリトライ、404時は次候補モデルへ自動フォールバック
-       │    ※ 429/400時はサーキットブレーカー発動
-       ├─③ Geminiが返したJSONを解析し、月ごとのFlex Message (Bubble) を動的生成
-       └─④ スプレッドシートのバッファをクリア
-       │
-       ▼ (AIがスケジュールデータをJSONで生成)
-[Gemini API (Google AI Studio)]
-       │
-       ▼ (構造化JSON → 月ごとのFlex Messageを縦並びで動的生成)
-[LINE (グループチャットへ返信：Flex Message)]
+```mermaid
+flowchart TD
+    subgraph phase1["1. 受信・バッファリング"]
+        LINE_IN["LINE<br/>（複数メッセージを転送）"] -->|"ほぼ同時に連続リクエスト"| GAS_WH["GAS（Webhook受信）"]
+        GAS_WH -->|"末尾にテキストを即時追記"| SHEET["Google スプレッドシート<br/>（一時保存）"]
+    end
+
+    subgraph phase2["2. 集約・カレンダー生成・返信"]
+        SHEET -->|"最終受信から<br/>約30秒〜1分後に発火"| GAS_TR["GAS（時限トリガー実行）"]
+        GAS_TR -->|"① 全テキスト抽出・結合<br/>② プロンプト付与して送信"| GEMINI["Gemini API<br/>（Google AI Studio）<br/>動的モデル解決・<br/>自動フォールバック"]
+        GEMINI -->|"構造化JSONを返却"| GAS_BUILD["GAS<br/>（Flex Message生成）<br/>③ 月別Bubbleを動的生成<br/>④ バッファをクリア"]
+        GAS_BUILD -->|"月ごとのFlex Messageを<br/>縦並びで送信"| LINE_OUT["LINE<br/>（グループチャットへ返信）"]
+    end
+```
 
 ---
 
